@@ -14,6 +14,10 @@ import { Editor } from 'tiny-markdown-editor';
 
 const keyNote = 'note';
 
+interface TinyMDEChangeEvent {
+  content: string;
+}
+
 function WidgetComp({widgetApi, settings}: WidgetReactComponentProps<Settings>) {
   const {updateActionBar, setContextMenuFactory, dataStorage} = widgetApi;
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -29,14 +33,13 @@ function WidgetComp({widgetApi, settings}: WidgetReactComponentProps<Settings>) 
 
   const saveNote = useMemo(() => debounce((note: string) => dataStorage.setText(keyNote, note), 3000), [dataStorage]);
   const updNote = useCallback((note: string) => {
-    // setLoadedNote(note);
     saveNote(note);
-  }, [saveNote])
+  }, [saveNote]);
 
   const handleChange = useCallback<ChangeEventHandler<HTMLTextAreaElement>>((e) => {
     const newNote = e.target.value;
-    updNote(newNote)
-  }, [updNote])
+    updNote(newNote);
+  }, [updNote]);
 
   useEffect(() => {
     async function loadNote() {
@@ -44,27 +47,45 @@ function WidgetComp({widgetApi, settings}: WidgetReactComponentProps<Settings>) 
       setIsLoaded(true);
     }
     loadNote();
-  }, [dataStorage])
+  }, [dataStorage]);
 
+  // Inicialização e Ciclo de Vida do Editor Markdown (TinyMDE)
   useEffect(() => {
-    if (textAreaRef.current) {
-      if (settings.markdown) {
-        const tinyMDE = new Editor({textarea: textAreaRef.current});
-        tinyMDE.addEventListener('change', (e) => updNote(e.content));
-        (textAreaRef.current.nextSibling as HTMLElement).spellcheck = settings.spellCheck;
-      } else {
-        setLoadedNote(textAreaRef.current.value);
-        Array.from(textAreaRef.current.parentElement?.children || [])
-          .filter(child => child.classList.contains('TinyMDE'))
-          .forEach(child => child.remove());
-      }
+    if (!isLoaded || !textAreaRef.current) {
+      return undefined;
     }
-  }, [settings.markdown, settings.spellCheck, updNote])
+
+    const currentTextArea = textAreaRef.current;
+
+    const removeExistingEditorDOM = () => {
+      Array.from(currentTextArea.parentElement?.children || [])
+        .filter(child => child.classList.contains('TinyMDE'))
+        .forEach(child => child.remove());
+    };
+
+    if (settings.markdown) {
+      removeExistingEditorDOM();
+
+      const tinyMDE = new Editor({textarea: currentTextArea});
+      tinyMDE.addEventListener('change', (e: TinyMDEChangeEvent) => updNote(e.content));
+
+      if (currentTextArea.nextSibling && 'spellcheck' in currentTextArea.nextSibling) {
+        (currentTextArea.nextSibling as HTMLElement).spellcheck = settings.spellCheck;
+      }
+    } else {
+      setLoadedNote(currentTextArea.value);
+      removeExistingEditorDOM();
+    }
+
+    return () => {
+      removeExistingEditorDOM();
+    };
+  }, [isLoaded, settings.markdown, settings.spellCheck, updNote]);
 
   return (
     isLoaded
     ? <textarea
-        key={settings.markdown?'md':undefined} // resets element after disabling markdown
+        key={settings.markdown ? 'md' : 'raw'}
         ref={textAreaRef}
         className={styles['textarea']}
         defaultValue={loadedNote}
@@ -74,10 +95,10 @@ function WidgetComp({widgetApi, settings}: WidgetReactComponentProps<Settings>) 
         spellCheck={settings.spellCheck}
       ></textarea>
     : <>Loading Note...</>
-  )
+  );
 }
 
 export const widgetComp: ReactComponent<WidgetReactComponentProps<Settings>> = {
   type: 'react',
   Comp: WidgetComp
-}
+};
