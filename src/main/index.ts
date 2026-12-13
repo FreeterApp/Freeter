@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { hostFreeterApp, schemeFreeterFile } from '@common/infra/network';
 import { channelPrefix } from '@common/ipc/ipc';
 import { createIpcMain } from '@/infra/ipcMain/ipcMain';
-import { app, safeStorage } from 'electron';
+import { app, clipboard, safeStorage } from 'electron';
 import { createSecretController } from '@/controllers/secret';
 import { createSecretStore } from '@/infra/secrets/secretStore';
 import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
@@ -189,6 +189,7 @@ if (!app.requestSingleInstanceLock()) {
       createSecretController({
         getWindow: () => appWindow,
         writeText: value => clipboardProvider.writeText(value),
+        readText: () => clipboard.readText(),
         store: secretStore
       }),
       ...createAppDataStorageControllers({ getTextFromAppDataStorageUseCase, setTextInAppDataStorageUseCase }),

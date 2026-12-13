@@ -8,11 +8,17 @@ export interface KeyProtector {
   unwrap(value: Buffer): string;
 }
 
+export type KeyStatus = 'ok' | 'none' | 'unreadable';
+
+function isMissing(error: unknown) {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
+}
+
 export async function readOptional(path: string) {
   try {
     return await readFile(path);
   } catch (error) {
-    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {return undefined;}
+    if (isMissing(error)) {return undefined;}
     throw error;
   }
 }
@@ -36,14 +42,21 @@ function checksum(data: Buffer) {
   return createHash('sha256').update(data).digest();
 }
 
+function encode(key: Buffer, protector: KeyProtector) {
+  const data = protector.available()
+    ? Buffer.concat([Buffer.of(2), protector.wrap(key.toString('base64'))])
+    : Buffer.concat([Buffer.of(1), key]);
+  return Buffer.concat([checksum(data), data]);
+}
+
 function decode(bytes: Buffer, protector: KeyProtector) {
   const data = bytes.subarray(32);
   if (!checksum(data).equals(bytes.subarray(0, 32))) {throw new Error('Invalid key file');}
   const payload = data.subarray(1);
-  if (data[0] === 1 && payload.length === 32) {return payload;}
+  if (data[0] === 1 && payload.length === 32) {return {key: payload, protected: false};}
   if (data[0] === 2 && protector.available()) {
     const key = Buffer.from(protector.unwrap(payload), 'base64');
-    if (key.length === 32) {return key;}
+    if (key.length === 32) {return {key, protected: true};}
   }
   throw new Error('Profile key unavailable');
 }
@@ -52,25 +65,48 @@ export function createProfileKey(root: string, protector: KeyProtector) {
   const path = join(root, 'keys', 'profile.key');
   const records = join(root, 'records');
   let creating: Promise<Buffer> | undefined;
+  let upgradeChecked = false;
+
+  async function hasRecords() {
+    try {
+      return (await readdir(records)).some(name => name.endsWith('.enc'));
+    } catch (error) {
+      if (isMissing(error)) {return false;}
+      throw error;
+    }
+  }
+
+  // A key written while OS protection was unavailable is rewrapped once protection appears.
+  async function load(bytes: Buffer) {
+    const {key, protected: isProtected} = decode(bytes, protector);
+    if (!isProtected && !upgradeChecked) {
+      upgradeChecked = true;
+      if (protector.available()) {
+        try {
+          await writePrivate(path, encode(key, protector));
+        } catch {
+          console.warn('Could not move the secret key under OS protection.');
+        }
+      }
+    }
+    return key;
+  }
 
   async function loadOrCreate() {
     const bytes = await readOptional(path);
     if (bytes) {
-      return decode(bytes, protector);
+      return load(bytes);
     }
     await mkdir(records, {recursive: true, mode: 0o700});
-    if ((await readdir(records)).some(name => name.endsWith('.enc'))) {
+    if (await hasRecords()) {
       throw new Error('Missing profile key');
     }
     const key = randomBytes(32);
-    const data = protector.available()
-      ? Buffer.concat([Buffer.of(2), protector.wrap(key.toString('base64'))])
-      : Buffer.concat([Buffer.of(1), key]);
-    await writePrivate(path, Buffer.concat([checksum(data), data]), true);
+    await writePrivate(path, encode(key, protector), true);
     return key;
   }
 
-  return async (allowCreate: boolean) => {
+  async function getKey(allowCreate: boolean) {
     if (allowCreate) {
       creating ??= loadOrCreate().finally(() => { creating = undefined; });
       return creating;
@@ -79,6 +115,36 @@ export function createProfileKey(root: string, protector: KeyProtector) {
     if (!bytes) {
       throw new Error('Missing profile key');
     }
-    return decode(bytes, protector);
-  };
+    return load(bytes);
+  }
+
+  async function status(): Promise<KeyStatus> {
+    const bytes = await readOptional(path);
+    if (!bytes) {
+      return await hasRecords() ? 'unreadable' : 'none';
+    }
+    try {
+      decode(bytes, protector);
+      return 'ok';
+    } catch {
+      return 'unreadable';
+    }
+  }
+
+  // Moves the key and every record aside instead of deleting them, so they can be restored by hand.
+  async function reset() {
+    await creating?.catch(() => undefined);
+    const backup = join(root, 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
+    await mkdir(backup, {recursive: true, mode: 0o700});
+    for (const name of ['keys', 'records']) {
+      try {
+        await rename(join(root, name), join(backup, name));
+      } catch (error) {
+        if (!isMissing(error)) {throw error;}
+      }
+    }
+    upgradeChecked = false;
+  }
+
+  return {getKey, status, reset};
 }

@@ -28,7 +28,8 @@ it('opens standalone settings and persists only the name in Freeter state', asyn
       updateWidgetCoreSettingsUseCase: createUpdateWidgetCoreSettingsUseCase({appStore})
     })
   });
-  const api = {has: jest.fn(), read: jest.fn(async () => undefined), save: jest.fn(), copy: jest.fn()};
+  const api = {has: jest.fn(), read: jest.fn(async () => undefined), save: jest.fn(), copy: jest.fn(),
+    remove: jest.fn(), keyStatus: jest.fn(), reset: jest.fn()};
   createOpenWidgetSettingsUseCase({appStore})('demo', {area: 'shelf'});
   render(<SecretContext.Provider value={api}><WidgetSettings /></SecretContext.Provider>);
   expect(screen.queryByText('Preview')).not.toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/widgets/appModules';
 import { useSecrets } from './context';
 import { useReveal } from './useReveal';
@@ -12,14 +12,34 @@ interface Props {
   onCancel(): void;
 }
 
+const keyLostMessage = 'The local key for secrets cannot be read, so no secret can be read or saved. ' +
+  'You can reset secret storage: every Secret widget becomes empty, and the old files are moved to a backup folder.';
+
 export function SecretSettings({id, name, onSave, onCancel}: Props) {
   const api = useSecrets();
   const [title, setTitle] = useState(name);
   const [original, setOriginal] = useState<string>();
+  const [readFailed, setReadFailed] = useState(false);
+  const [keyLost, setKeyLost] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const {revealed, toggle, hide} = useReveal();
+
+  const checkKey = useCallback(async () => {
+    try {
+      if (await api.keyStatus() === 'unreadable') {
+        setKeyLost(true);
+        setError(keyLostMessage);
+        return true;
+      }
+    } catch {
+      // Keep the original message when the key status is unknown.
+    }
+    return false;
+  }, [api]);
+
   useEffect(() => {
     let active = true;
     api.read(id).then(result => {
@@ -27,24 +47,56 @@ export function SecretSettings({id, name, onSave, onCancel}: Props) {
         setOriginal(result ?? '');
         setValue(result ?? '');
       }
-    }).catch(() => {
-      if (active) {setError('Cannot unlock this secret. Check your local key and reopen settings.');}
+    }).catch(async () => {
+      if (!active) {return;}
+      // The name can still be changed and the value replaced, even when the stored one cannot be read.
+      setOriginal('');
+      setReadFailed(true);
+      setError('Cannot read the stored secret. You can still rename the widget or enter a new value.');
+      await checkKey();
     });
     return () => {active = false;};
-  }, [api, id]);
+  }, [api, id, checkKey]);
 
   async function save() {
-    if (original === undefined || !value || saving) {return;}
+    if (original === undefined || saving) {return;}
     hide();
     setSaving(true);
     try {
-      if (value !== original) {await api.save(id, value);}
+      if (value && value !== original) {
+        await api.save(id, value);
+      } else if (!value && original) {
+        await api.remove(id);
+      }
       onSave(title);
     } catch {
-      setError('Could not save this secret. Check your local storage and try again.');
+      if (!await checkKey()) {
+        setError('Could not save this secret. Check your local storage and try again.');
+      }
       setSaving(false);
     }
   }
+
+  async function reset() {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.reset();
+      setKeyLost(false);
+      setReadFailed(false);
+      setOriginal('');
+      setError('');
+    } catch {
+      setError('Could not reset secret storage. Check your local storage and try again.');
+    }
+    setConfirmReset(false);
+    setSaving(false);
+  }
+
+  const placeholder = readFailed && !value ? 'Leave empty to keep the stored value' : undefined;
 
   return <div className={styles.overlay}>
     <form className={styles.editor} role="dialog" aria-modal="true" aria-label="Widget Settings"
@@ -61,7 +113,7 @@ export function SecretSettings({id, name, onSave, onCancel}: Props) {
         onChange={event => setTitle(event.target.value)} />
       <label htmlFor="secret-value">Secret</label>
       <div className={styles.field}>
-        <input id="secret-value" autoComplete="off" spellCheck={false} required
+        <input id="secret-value" autoComplete="off" spellCheck={false} placeholder={placeholder}
           type={revealed ? 'text' : 'password'} disabled={saving || original === undefined}
           value={value} onChange={event => setValue(event.target.value)} />
         <Button type="button" size="S" iconSvg={eye} pressed={revealed} disabled={saving || !value}
@@ -69,7 +121,9 @@ export function SecretSettings({id, name, onSave, onCancel}: Props) {
       </div>
       {error && <div role="alert">{error}</div>}
       <div className={styles.commands}>
-        <Button type="submit" caption="Ok" primary disabled={saving || !value} />
+        {keyLost && <Button type="button" caption={confirmReset ? 'Confirm Reset' : 'Reset Storage'}
+          disabled={saving} onClick={() => void reset()} />}
+        <Button type="submit" caption="Ok" primary disabled={saving || original === undefined} />
         <Button type="button" caption="Cancel" disabled={saving} onClick={onCancel} />
       </div>
     </form>

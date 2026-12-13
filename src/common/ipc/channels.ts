@@ -136,6 +136,9 @@ export type SecretOperations = {
   copy: (id: string) => Promise<void>;
   clone: (from: string, to: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  prune: (keep: string[]) => Promise<void>;
+  keyStatus: () => Promise<'ok' | 'none' | 'unreadable'>;
+  reset: () => Promise<void>;
 };
 export type SecretArgs = {
   [K in keyof SecretOperations]: [K, ...Parameters<SecretOperations[K]>]

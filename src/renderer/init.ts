@@ -42,12 +42,12 @@ import { createEditModeToggleComponent, createEditModeToggleViewModelHook } from
 import { createToggleEditModeUseCase } from '@/application/useCases/toggleEditMode';
 import { createToggleMenuBarUseCase } from '@/application/useCases/toggleMenuBar';
 import { createAppStore } from '@/data/appStore';
-import { createAppState } from '@/base/state/app';
+import { AppState, createAppState } from '@/base/state/app';
 import { entityStateActions } from '@/base/state/actions';
 import { createAppStateHook } from '@/ui/hooks/appState';
 import { createAppStateStorage } from '@/data/appStateStorage';
 import { secrets } from '@/infra/dataStorage/secrets';
-import { createSecretCleanup } from '@/data/secretCleanup';
+import { attachSecretCleanup, createSecretCleanup } from '@/data/secretCleanup';
 import { createAppDataStorage } from '@/infra/dataStorage/appDataStorage';
 import { createOsContextMenuProvider } from '@/infra/contextMenuProvider/osContextMenuProvider';
 import { createClickContextMenuItemUseCase } from '@/application/useCases/contextMenu/clickContextMenuItem';
@@ -113,7 +113,7 @@ import { createOpenSponsorshipUrlUseCase } from '@/application/useCases/about/op
 import { createTerminalProvider } from '@/infra/terminalProvider/terminalProvider';
 import { createShowContextMenuUseCase } from '@/application/useCases/contextMenu/showContextMenu';
 import { createDuplicateProjectInProjectManagerUseCase } from '@/application/useCases/projectManager/duplicateProjectInProjectManager';
-import { createCloneWidgetSubCase, SecretCloneError } from '@/application/useCases/widget/subs/cloneWidget';
+import { createCloneWidgetSubCase, withSecretCloneWarning } from '@/application/useCases/widget/subs/cloneWidget';
 import { createCloneWorkflowSubCase } from '@/application/useCases/workflow/subs/cloneWorkflow';
 import { createCloneWidgetLayoutItemSubCase } from '@/application/useCases/workflow/subs/cloneWidgetLayoutItem';
 import { createCopyWidgetUseCase } from '@/application/useCases/widget/copyWidget';
@@ -159,7 +159,8 @@ function createStore() {
 
   const appState = entityStateActions.widgetTypes.setAll(firstRunState, registry.getWidgetTypes());
   const dataStorage = prepareDataStorageForRenderer(createAppDataStorage());
-  const cleanup = createSecretCleanup(dataStorage, secrets.remove);
+  let getState: () => AppState | undefined = () => undefined;
+  const cleanup = createSecretCleanup(dataStorage, secrets, () => getState());
   const [appStore, appStoreForUi] = createAppStore({
     stateStorage: createAppStateStorage(
       cleanup.storage,
@@ -168,7 +169,8 @@ function createStore() {
     resolve(true);
   });
 
-  appStore.subscribeWithStrictEq(state => state.entities.widgets, cleanup.track);
+  getState = () => appStore.get();
+  attachSecretCleanup(appStore, cleanup);
   return {
     appStore,
     appStoreForUi,
@@ -439,16 +441,7 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
   const dropOnWorkflowSwitcherUseCase = createDropOnWorkflowSwitcherUseCase(deps);
 
   function reportCloneError<Args extends unknown[]>(operation: (...args: Args) => Promise<void>) {
-    return async (...args: Args) => {
-      try {
-        await operation(...args);
-      } catch (error) {
-        if (!(error instanceof SecretCloneError)) {
-          throw error;
-        }
-        await osDialogProvider.showMessageBox({type: 'warning', message: error.message});
-      }
-    };
+    return withSecretCloneWarning(operation, message => osDialogProvider.showMessageBox({type: 'warning', message}));
   }
 
   const setExposedApiUseCase = createSetExposedApiUseCase(deps);

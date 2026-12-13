@@ -55,5 +55,15 @@ describe('Shared State', () => {
 
       expect(gotState).toEqual(expectRes);
     })
+
+    it('should change the activeView slice when the workflow, project, edit mode or open modals change', () => {
+      const state = fixtureAppState({});
+      const view = (s: typeof state) => createSharedState(s, ['activeView']).activeView;
+      const base = view(state);
+      expect(view({...state, ui: {...state.ui, editMode: !state.ui.editMode}})).not.toBe(base);
+      expect(view({...state, ui: {...state.ui, modalScreens: {...state.ui.modalScreens, order: ['widgetSettings']}}})).not.toBe(base);
+      expect(view({...state, ui: {...state.ui, projectSwitcher: {...state.ui.projectSwitcher, currentProjectId: 'OTHER'}}})).not.toBe(base);
+      expect(view(state)).toBe(base);
+    })
   })
 })

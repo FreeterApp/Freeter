@@ -10,6 +10,23 @@ import { ObjectManager } from '@common/base/objectManager';
 
 export class SecretCloneError extends Error {}
 
+/** Shows a warning instead of failing when a secret could not be duplicated. */
+export function withSecretCloneWarning<Args extends unknown[]>(
+  operation: (...args: Args) => Promise<void>,
+  showWarning: (message: string) => Promise<unknown>
+) {
+  return async (...args: Args) => {
+    try {
+      await operation(...args);
+    } catch (error) {
+      if (!(error instanceof SecretCloneError)) {
+        throw error;
+      }
+      await showWarning(error.message);
+    }
+  };
+}
+
 type Deps = {
   widgetDataStorageManager: ObjectManager<DataStorageRenderer>;
   idGenerator: IdGenerator;

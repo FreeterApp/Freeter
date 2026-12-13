@@ -11,5 +11,8 @@ export const secrets: SecretOperations = {
   copy: id => request('copy', id),
   save: (id, value) => request('save', id, value),
   clone: (from, to) => request('clone', from, to),
-  remove: id => request('remove', id)
+  remove: id => request('remove', id),
+  prune: keep => request('prune', keep),
+  keyStatus: () => request('keyStatus'),
+  reset: () => request('reset')
 };

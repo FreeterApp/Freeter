@@ -17,8 +17,12 @@ function RevealedValue({id, onError}: {id: string; onError(): void}) {
   useEffect(() => {
     let active = true;
     api.read(id).then(result => {
-      if (active) {
-        setValue(result ?? '');
+      if (!active) {return;}
+      // The record can vanish after the widget checked for it; showing the mask would hide that.
+      if (result === undefined) {
+        onError();
+      } else {
+        setValue(result);
       }
     }).catch(() => {
       if (active) {

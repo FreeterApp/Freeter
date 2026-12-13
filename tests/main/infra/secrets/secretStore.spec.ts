@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -70,4 +70,58 @@ it('does not replace another record during clone and rejects invalid IDs', async
   await expect(store.clone(first, second)).rejects.toThrow();
   expect(await store.read(second)).toBe('second');
   await expect(store.save('invalid', 'demo')).rejects.toThrow();
+});
+
+it('fails a clone when the source record is gone instead of creating an empty copy', async () => {
+  const store = createSecretStore(root, protector);
+  await store.save(first, 'first');
+  await store.remove(first);
+  await expect(store.clone(first, second)).rejects.toThrow('Missing source secret');
+  expect(await store.has(second)).toBe(false);
+});
+
+it('prunes only older records that no widget refers to', async () => {
+  const third = randomUUID();
+  await createSecretStore(root, protector).save(first, 'kept');
+  await createSecretStore(root, protector).save(second, 'orphan');
+  const store = createSecretStore(root, protector, Date.now() + 60000);
+  await store.prune([first]);
+  expect(await store.has(first)).toBe(true);
+  expect(await store.has(second)).toBe(false);
+
+  await store.save(third, 'written in this run');
+  await createSecretStore(root, protector, 0).prune([]);
+  expect(await store.has(third)).toBe(true);
+  await expect(store.prune('bad' as unknown as string[])).rejects.toThrow();
+});
+
+it('reports an unreadable key and resets storage into a backup', async () => {
+  const store = createSecretStore(root, protector);
+  expect(await store.keyStatus()).toBe('none');
+  await store.save(first, 'one');
+  expect(await store.keyStatus()).toBe('ok');
+  await writeFile(keyPath(), Buffer.from('broken'));
+  expect(await store.keyStatus()).toBe('unreadable');
+  await expect(store.save(second, 'two')).rejects.toThrow();
+
+  await store.reset();
+  expect(await store.keyStatus()).toBe('none');
+  await store.save(second, 'two');
+  expect(await store.read(second)).toBe('two');
+  const [backup] = await readdir(join(root, 'backups'));
+  expect(await readdir(join(root, 'backups', backup, 'records'))).toEqual([first + '.enc']);
+
+  await rm(keyPath());
+  expect(await store.keyStatus()).toBe('unreadable');
+});
+
+it('moves an unprotected key under OS protection once it becomes available', async () => {
+  await createSecretStore(root, protector).save(first, 'one');
+  const plain = await readFile(keyPath());
+  const store = createSecretStore(root, {...protector, available: () => true});
+  expect(await store.read(first)).toBe('one');
+  const upgraded = await readFile(keyPath());
+  expect(upgraded).not.toEqual(plain);
+  expect(upgraded[32]).toBe(2);
+  expect(await createSecretStore(root, {...protector, available: () => true}).read(first)).toBe('one');
 });
