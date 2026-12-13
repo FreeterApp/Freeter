@@ -1,0 +1,52 @@
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createProfileKey, KeyProtector, readOptional, writePrivate } from './profileKey';
+
+const version = 1;
+const ivLength = 12;
+const tagLength = 16;
+const tagOffset = 1 + ivLength;
+const bodyOffset = tagOffset + tagLength;
+
+export function createSecretStore(root: string, protector: KeyProtector) {
+  const getKey = createProfileKey(root, protector);
+  function path(id: string) {
+    if (typeof id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) {
+      throw new Error('Invalid widget ID');
+    }
+    return join(root, 'records', id + '.enc');
+  }
+
+  async function read(id: string) {
+    const record = await readOptional(path(id));
+    if (!record) {return undefined;}
+    if (record[0] !== version || record.length <= bodyOffset) {throw new Error('Invalid record');}
+    const key = await getKey(false);
+    const decipher = createDecipheriv('aes-256-gcm', key, record.subarray(1, tagOffset));
+    decipher.setAAD(Buffer.from(version + ':' + id));
+    decipher.setAuthTag(record.subarray(tagOffset, bodyOffset));
+    return Buffer.concat([decipher.update(record.subarray(bodyOffset)), decipher.final()]).toString();
+  }
+
+  async function save(id: string, value: string, exclusive = false) {
+    const target = path(id);
+    if (typeof value !== 'string' || !value) {throw new Error('Empty secret');}
+    const key = await getKey(true);
+    const iv = randomBytes(ivLength);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    cipher.setAAD(Buffer.from(version + ':' + id));
+    const data = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+    await writePrivate(target, Buffer.concat([Buffer.of(version), iv, cipher.getAuthTag(), data]), exclusive);
+  }
+
+  return {
+    read, save,
+    has: async (id: string) => !!await readOptional(path(id)),
+    remove: async (id: string) => rm(path(id), {force:true}),
+    async clone(from: string, to: string) {
+      const value = await read(from);
+      if (value !== undefined) {await save(to, value, true);}
+    }
+  };
+}

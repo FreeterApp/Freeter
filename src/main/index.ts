@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { hostFreeterApp, schemeFreeterFile } from '@common/infra/network';
 import { channelPrefix } from '@common/ipc/ipc';
 import { createIpcMain } from '@/infra/ipcMain/ipcMain';
-import { app } from 'electron';
+import { app, safeStorage } from 'electron';
+import { createSecretController } from '@/controllers/secret';
+import { createSecretStore } from '@/infra/secrets/secretStore';
 import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
 import { createIpcMainEventValidator } from '@/infra/ipcMain/ipcMainEventValidator';
 import { registerAppFileProtocol } from '@/infra/protocolHandler/registerAppFileProtocol';
@@ -123,6 +125,12 @@ if (!app.requestSingleInstanceLock()) {
     const ipcMainEventValidator = createIpcMainEventValidator(channelPrefix, hostFreeterApp);
     const ipcMain = createIpcMain(ipcMainEventValidator);
 
+    const secretStore = createSecretStore(join(app.getPath('appData'), 'freeter2', 'secrets'), {
+      available: () => safeStorage.isEncryptionAvailable() &&
+        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+      wrap: value => safeStorage.encryptString(value),
+      unwrap: value => safeStorage.decryptString(value)
+    });
     const appDataStorage = await createFileDataStorage('string', join(app.getPath('appData'), 'freeter2', 'freeter-data'));
     const getTextFromAppDataStorageUseCase = createGetTextFromAppDataStorageUseCase({ appDataStorage });
     const setTextInAppDataStorageUseCase = createSetTextInAppDataStorageUseCase({ appDataStorage });
@@ -178,6 +186,11 @@ if (!app.requestSingleInstanceLock()) {
     const openAppUseCase = createOpenAppUseCase({ childProcessProvider, processProvider })
 
     registerControllers(ipcMain, [
+      createSecretController({
+        getWindow: () => appWindow,
+        writeText: value => clipboardProvider.writeText(value),
+        store: secretStore
+      }),
       ...createAppDataStorageControllers({ getTextFromAppDataStorageUseCase, setTextInAppDataStorageUseCase }),
       ...createWidgetDataStorageControllers({
         getTextFromWidgetDataStorageUseCase,

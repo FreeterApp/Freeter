@@ -25,6 +25,7 @@ export function createWidgetSettingsComponent({
 
     const {
       widgetInEnv,
+      standaloneSettings,
       settingsApi,
       SettingsEditorComp,
       sharedState,
@@ -34,6 +35,19 @@ export function createWidgetSettingsComponent({
     } = useWidgetSettingsViewModel();
 
     if (widgetInEnv && SettingsEditorComp) {
+      if (standaloneSettings) {
+        const {widget} = widgetInEnv;
+        return <SettingsEditorComp key={widget.id} settings={widget.settings} settingsApi={settingsApi}
+          sharedState={sharedState} screen={{
+            id: widget.id,
+            name: widget.coreSettings.name,
+            onSave: name => {
+              updateCoreSettings({name});
+              onSaveClickHandler();
+            },
+            onCancel: onCloseClickHandler
+          }} />;
+      }
       return (<SettingsScreen title='Widget Settings' onOkClick={onSaveClickHandler} onCancelClick={onCloseClickHandler}>
         <div className={styles['settings-preview']}>
           <Widget widget={widgetInEnv.widget} env={widgetInEnv.env}></Widget>

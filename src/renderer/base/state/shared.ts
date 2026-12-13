@@ -8,6 +8,7 @@ import { EntitiesState } from '@/base/state/entities';
 import { UiState } from '@/base/state/ui';
 
 export interface SharedState {
+  readonly activeView?: string;
   readonly apps: {
     apps: EntitiesState['apps'];
     appIds: UiState['apps']['appIds'];
@@ -18,10 +19,14 @@ export type SharedStateSliceName = keyof SharedState;
 
 type SharedStateSliceFactory<N extends SharedStateSliceName> = (appState: AppState) => SharedState[N];
 type SharedStateSliceFactories = {
-  [N in SharedStateSliceName]: SharedStateSliceFactory<N>;
+  [N in SharedStateSliceName]-?: SharedStateSliceFactory<N>;
 };
 
 const sharedStateSliceFactories: SharedStateSliceFactories = {
+  activeView: ({ui, entities}) => {
+    const project = ui.projectSwitcher.currentProjectId;
+    return [project, entities.projects[project]?.currentWorkflowId, ui.editMode, ...ui.modalScreens.order].join(':');
+  },
   apps: appState => ({
     appIds: appState.ui.apps.appIds,
     apps: appState.entities.apps

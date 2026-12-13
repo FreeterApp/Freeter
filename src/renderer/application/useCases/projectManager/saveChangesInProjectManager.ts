@@ -116,6 +116,7 @@ export function createSaveChangesInProjectManagerUseCase({
         }
       }
 
+      const copiedSecrets: EntityId[] = [];
       const arrToIdFromId = Object.entries(duplicateProjectIds);
       if (arrToIdFromId.length > 0) {
         for (const [toPrjId, fromPrjId] of arrToIdFromId) {
@@ -127,7 +128,7 @@ export function createSaveChangesInProjectManagerUseCase({
             for (const wflId of fromPrj.workflowIds) {
               const wfl = workflows[wflId];
               if (wfl) {
-                const [newWfl, newWgts] = await cloneWorkflowSubCase(wfl, state.entities);
+                const [newWfl, newWgts] = await cloneWorkflowSubCase(wfl, state.entities, copiedSecrets);
                 newWorkflowIds.push(newWfl.id);
                 state = {
                   ...state,

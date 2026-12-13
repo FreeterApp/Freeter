@@ -59,6 +59,7 @@ export function createWidgetSettingsViewModelHook({
 
     return {
       widgetInEnv,
+      standaloneSettings: widgetType?.standaloneSettings,
       SettingsEditorComp,
       settingsApi,
       sharedState,
