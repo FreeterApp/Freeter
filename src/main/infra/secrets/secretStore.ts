@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createProfileKey, isMissing, KeyProtector, readOptional, writePrivate } from './profileKey';
+import { createProfileKey, KeyProtector, readOptional, writePrivate } from './profileKey';
 
 const version = 1;
 const ivLength = 12;
@@ -10,7 +10,7 @@ const tagOffset = 1 + ivLength;
 const bodyOffset = tagOffset + tagLength;
 const idPattern = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
-export function createSecretStore(root: string, protector: KeyProtector, startedAt = Date.now()) {
+export function createSecretStore(root: string, protector: KeyProtector) {
   const profileKey = createProfileKey(root, protector);
   const recordsDir = join(root, 'records');
   function path(id: string) {
@@ -42,38 +42,8 @@ export function createSecretStore(root: string, protector: KeyProtector, started
     await writePrivate(target, Buffer.concat([Buffer.of(version), iv, cipher.getAuthTag(), data]), exclusive);
   }
 
-  // Removes records that no saved widget refers to. Records written during this run are kept,
-  // because their widgets may not have reached the saved state yet.
-  async function prune(keep: string[]) {
-    if (!Array.isArray(keep) || keep.some(id => typeof id !== 'string')) {throw new Error('Invalid widget IDs');}
-    const kept = new Set(keep);
-    let names: string[];
-    try {
-      names = await readdir(recordsDir);
-    } catch (error) {
-      if (isMissing(error)) {return;}
-      throw error;
-    }
-    for (const name of names) {
-      const id = name.slice(0, -'.enc'.length);
-      if (!name.endsWith('.enc') || !idPattern.test(id) || kept.has(id)) {continue;}
-      const file = join(recordsDir, name);
-      let modified: number;
-      try {
-        modified = (await stat(file)).mtimeMs;
-      } catch (error) {
-        // The record was removed while the sweep was running.
-        if (isMissing(error)) {continue;}
-        throw error;
-      }
-      if (modified < startedAt) {
-        await rm(file, {force: true});
-      }
-    }
-  }
-
   return {
-    read, save, prune,
+    read, save,
     has: async (id: string) => !!await readOptional(path(id)),
     remove: async (id: string) => rm(path(id), {force:true}),
     async clone(from: string, to: string) {

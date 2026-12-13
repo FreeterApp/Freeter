@@ -1,4 +1,4 @@
-import { clipboardClearDelayMs, createSecretController } from '@/controllers/secret';
+import { createSecretController } from '@/controllers/secret';
 import { IpcMainEvent } from '@/controllers/interfaces/ipcMain';
 
 const current = {isMinimized: () => false, isVisible: () => true, isFocused: () => true,
@@ -9,18 +9,15 @@ const event: IpcMainEvent = {
   isSenderFrameMain: true, getSenderBrowserWindow: () => current
 };
 
-function setup(clipboard = '', getWindow: () => typeof current | null = () => current) {
-  let text = clipboard;
-  const writeText = jest.fn((value: string) => { text = value; });
+function setup(getWindow: () => typeof current | null = () => current) {
+  const writeText = jest.fn();
   const store = {
     read: jest.fn(async (id: string) => id === 'missing' ? undefined : 'example'),
     save: jest.fn(), has: jest.fn(), remove: jest.fn(), clone: jest.fn(),
-    prune: jest.fn(), keyStatus: jest.fn(async () => 'ok' as const), reset: jest.fn()
+    keyStatus: jest.fn(async () => 'ok' as const), reset: jest.fn()
   };
-  let quit: (() => void) | undefined;
-  const controller = createSecretController({getWindow, writeText, readText: () => text, store,
-    onQuit: listener => { quit = listener; }});
-  return {controller, store, writeText, setText: (value: string) => { text = value; }, quit: () => quit?.()};
+  const controller = createSecretController({getWindow, writeText, store});
+  return {controller, store, writeText};
 }
 
 beforeEach(() => { jest.spyOn(console, 'error').mockImplementation(() => undefined); });
@@ -36,18 +33,12 @@ it('copies without returning the plaintext and rejects foreign frames', async ()
   expect(store.read).toHaveBeenCalledTimes(1);
 });
 
-it('clears the clipboard later only if it still holds the copied secret', async () => {
+it('does not schedule a second clipboard write', async () => {
   jest.useFakeTimers();
-  const {controller, writeText, setText} = setup();
+  const {controller, writeText} = setup();
   await controller.handle(event, 'copy', 'id');
-  jest.advanceTimersByTime(clipboardClearDelayMs);
-  expect(writeText).toHaveBeenLastCalledWith('');
-
-  writeText.mockClear();
-  await controller.handle(event, 'copy', 'id');
-  setText('something the user copied later');
-  jest.advanceTimersByTime(clipboardClearDelayMs);
-  expect(writeText).toHaveBeenCalledTimes(1);
+  jest.runAllTimers();
+  expect(writeText.mock.calls).toEqual([['example']]);
 });
 
 it('dispatches every operation and hides store errors behind a generic, logged one', async () => {
@@ -55,13 +46,11 @@ it('dispatches every operation and hides store errors behind a generic, logged o
   await controller.handle(event, 'save', 'id', 'value');
   await controller.handle(event, 'clone', 'from', 'to');
   await controller.handle(event, 'remove', 'id');
-  await controller.handle(event, 'prune', ['id']);
   await expect(controller.handle(event, 'keyStatus')).resolves.toBe('ok');
   await controller.handle(event, 'reset');
   expect(store.save).toHaveBeenCalledWith('id', 'value');
   expect(store.clone).toHaveBeenCalledWith('from', 'to');
   expect(store.remove).toHaveBeenCalledWith('id');
-  expect(store.prune).toHaveBeenCalledWith(['id']);
   expect(store.reset).toHaveBeenCalled();
 
   await expect(controller.handle(event, 'copy', 'missing')).rejects.toThrow('Secret operation failed');
@@ -73,17 +62,13 @@ it('dispatches every operation and hides store errors behind a generic, logged o
 it('rejects requests from another window or when the app window is gone', async () => {
   const other = {...current};
   await expect(setup().controller.handle({...event, getSenderBrowserWindow: () => other}, 'read', 'id')).rejects.toThrow();
-  const {controller, store} = setup('', () => null);
+  const {controller, store} = setup(() => null);
   await expect(controller.handle(event, 'read', 'id')).rejects.toThrow();
   expect(store.read).not.toHaveBeenCalled();
 });
 
-it('clears the copied secret when the app quits before the delay ends', async () => {
-  const {controller, writeText, quit} = setup();
-  await controller.handle(event, 'copy', 'id');
-  quit();
-  expect(writeText).toHaveBeenLastCalledWith('');
-  writeText.mockClear();
-  quit();
-  expect(writeText).not.toHaveBeenCalled();
+it('rejects bulk deletion based on a list of remaining widgets', async () => {
+  const {controller} = setup();
+  // @ts-expect-error older renderers must not be able to request a sweep
+  await expect(controller.handle(event, 'prune', [])).rejects.toThrow('Secret operation failed');
 });

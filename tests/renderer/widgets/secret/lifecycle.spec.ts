@@ -25,7 +25,7 @@ it('uses secret re-encryption instead of generic file copying', async () => {
 it('retains the record on failed persistence and purges after confirmed deletion', async () => {
   const remove = jest.fn();
   const data = {getJson:jest.fn(), setJson:jest.fn()};
-  const cleanup = createSecretCleanup(data, {remove, prune: jest.fn()}, () => undefined);
+  const cleanup = createSecretCleanup(data, {remove}, () => undefined);
   const original = {[source.id]:source};
   cleanup.track({}, original);
   data.getJson.mockResolvedValueOnce({old:true});
@@ -77,7 +77,7 @@ it('keeps the record of a deleted widget while it can still be pasted', async ()
   const state = createAppState();
   state.ui.copy.widgets.entities[source.id] = {id: source.id, entity: source, deps: {}};
   const data = {getJson:jest.fn(async () => ({current:true})), setJson:jest.fn()};
-  const cleanup = createSecretCleanup(data, {remove, prune: jest.fn()}, () => state);
+  const cleanup = createSecretCleanup(data, {remove}, () => state);
   cleanup.track({}, {[source.id]:source});
   await cleanup.storage.setJson('app', {current:true});
   expect(remove).not.toHaveBeenCalled();
@@ -87,59 +87,34 @@ it('keeps the record of a deleted widget while it can still be pasted', async ()
   expect(remove).toHaveBeenCalledWith(source.id);
 });
 
-it('sweeps orphaned records once, and only after a saved state was loaded', async () => {
-  const prune = jest.fn();
-  const saved = {ver: 1, obj: {entities: {widgets: {kept: {}}}}};
-  const state = createAppState();
-  state.entities.widgets.live = {...source, id: 'live'};
-  state.ui.copy.widgets.entities[source.id] = {id: source.id, entity: source, deps: {}};
-  const data = {getJson:jest.fn(async () => saved), setJson:jest.fn()};
-
-  const fresh = createSecretCleanup({...data, getJson: jest.fn(async () => saved)}, {remove: jest.fn(), prune}, () => state);
-  await fresh.storage.setJson('app', saved);
-  expect(prune).not.toHaveBeenCalled();
-
-  const cleanup = createSecretCleanup(data, {remove: jest.fn(), prune}, () => state);
-  await cleanup.storage.getJson('app');
-  await cleanup.storage.setJson('app', saved);
-  await cleanup.storage.setJson('app', saved);
-  expect(prune).toHaveBeenCalledTimes(1);
-  expect(new Set(prune.mock.calls[0][0])).toEqual(new Set(['kept', 'live', source.id]));
-});
-
 it('removes the record after a secret widget is deleted from the app store and the state is saved', async () => {
   const state = createAppState();
   state.entities.widgets[source.id] = source;
   const [appStore] = await fixtureAppStore(state);
   const remove = jest.fn();
   const data = {getJson: jest.fn(async () => ({current: true})), setJson: jest.fn()};
-  const cleanup = createSecretCleanup(data, {remove, prune: jest.fn()}, () => appStore.get());
+  const cleanup = createSecretCleanup(data, {remove}, () => appStore.get());
   attachSecretCleanup(appStore, cleanup);
   appStore.set({...appStore.get(), entities: {...appStore.get().entities, widgets: {}}});
   await cleanup.storage.setJson('app', {current: true});
   expect(remove).toHaveBeenCalledWith(source.id);
 });
 
-it('never sweeps records when the saved state could not be used', async () => {
-  const prune = jest.fn();
-  const state = createAppState();
-  const data = {getJson: jest.fn(async (): Promise<object> => ({broken: true})), setJson: jest.fn()};
-  const cleanup = createSecretCleanup(data, {remove: jest.fn(), prune}, () => state);
-  await cleanup.storage.getJson('app');
-  const fresh = createVersionedObject(createPersistentAppState(state), currentAppStateVersion);
-  data.getJson.mockResolvedValue(fresh);
-  await cleanup.storage.setJson('app', fresh);
-  expect(prune).not.toHaveBeenCalled();
-});
-
-it('reads widget ids from the real saved state format', async () => {
-  const prune = jest.fn();
-  const state = createAppState();
-  state.entities.widgets[source.id] = source;
-  const saved = createVersionedObject(createPersistentAppState(state), currentAppStateVersion);
-  const data = {getJson: jest.fn(async () => saved), setJson: jest.fn()};
-  const cleanup = createSecretCleanup(data, {remove: jest.fn(), prune}, () => undefined);
-  await cleanup.storage.getJson('app');
-  await cleanup.storage.setJson('app', saved);
-  expect(prune).toHaveBeenCalledWith([source.id]);
+it('preserves records across a failed load and a second launch with fresh state', async () => {
+  let disk: unknown = {broken: true};
+  const data = {
+    getJson: async () => disk,
+    setJson: async (_key: string, value: unknown) => { disk = value; }
+  };
+  const remove = jest.fn();
+  const api = {remove, prune: jest.fn()};
+  for (const topBar of [true, false]) {
+    const state = createAppState();
+    const cleanup = createSecretCleanup(data, api, () => state);
+    await cleanup.storage.getJson('app');
+    const saved = createVersionedObject(createPersistentAppState({...state, ui: {...state.ui, topBar}}), currentAppStateVersion);
+    await cleanup.storage.setJson('app', saved);
+  }
+  expect(api.prune).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
 });

@@ -118,7 +118,7 @@ it('copies with the first action and reports success or failure', async () => {
   expect(copy().id).toBe('COPY-SECRET');
   await act(async () => {await copy().doAction();});
   expect(api.copy).toHaveBeenCalledWith('demo');
-  expect(screen.getByText('Copied. Clears in 45 s')).toBeInTheDocument();
+  expect(screen.getByText('Copied')).toBeInTheDocument();
   api.copy.mockRejectedValueOnce(new Error('locked'));
   await act(async () => {await copy().doAction();});
   expect(screen.getByText('Cannot copy secret')).toBeInTheDocument();
@@ -138,4 +138,16 @@ it('asks to unlock the keyring instead of offering a reset when it is locked', a
   renderEditor();
   expect(await screen.findByText(/keyring is locked/)).toBeInTheDocument();
   expect(screen.queryByText('Reset Storage')).not.toBeInTheDocument();
+});
+
+it('withdraws the reset option when the key is accessible again', async () => {
+  api.read.mockRejectedValueOnce(new Error('missing'));
+  api.keyStatus.mockResolvedValueOnce('unreadable').mockResolvedValueOnce('ok');
+  api.reset.mockRejectedValueOnce(new Error('key restored'));
+  renderEditor();
+  fireEvent.click(await screen.findByText('Reset Storage'));
+  fireEvent.click(screen.getByText('Confirm Reset'));
+  await screen.findByText(/Reopen Widget Settings/);
+  expect(screen.queryByText('Reset Storage')).not.toBeInTheDocument();
+  expect(screen.queryByText('Confirm Reset')).not.toBeInTheDocument();
 });

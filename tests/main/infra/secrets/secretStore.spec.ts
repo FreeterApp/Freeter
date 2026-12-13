@@ -78,21 +78,6 @@ it('copies nothing for a widget that never had a value', async () => {
   expect(await store.has(second)).toBe(false);
 });
 
-it('prunes only older records that no widget refers to', async () => {
-  const third = randomUUID();
-  await createSecretStore(root, protector).save(first, 'kept');
-  await createSecretStore(root, protector).save(second, 'orphan');
-  const store = createSecretStore(root, protector, Date.now() + 60000);
-  await store.prune([first]);
-  expect(await store.has(first)).toBe(true);
-  expect(await store.has(second)).toBe(false);
-
-  await store.save(third, 'written in this run');
-  await createSecretStore(root, protector, 0).prune([]);
-  expect(await store.has(third)).toBe(true);
-  await expect(store.prune('bad' as unknown as string[])).rejects.toThrow();
-});
-
 it('reports an unreadable key and resets storage into a backup', async () => {
   const store = createSecretStore(root, protector);
   expect(await store.keyStatus()).toBe('none');
@@ -135,6 +120,8 @@ it('reports a locked keyring instead of a lost key', async () => {
 it('puts the key back when the records cannot be moved during a reset', async () => {
   const store = createSecretStore(root, protector);
   await store.save(first, 'one');
+  const original = await readFile(keyPath());
+  await writeFile(keyPath(), 'damaged');
   const fs = jest.requireActual<typeof import('node:fs/promises')>('node:fs/promises');
   const realRename = fs.rename;
   const rename = jest.spyOn(fs, 'rename');
@@ -144,6 +131,27 @@ it('puts the key back when the records cannot be moved during a reset', async ()
   });
   await expect(store.reset()).rejects.toThrow('busy');
   rename.mockRestore();
+  expect(await readFile(keyPath(), 'utf8')).toBe('damaged');
+  await writeFile(keyPath(), original);
   expect(await store.keyStatus()).toBe('ok');
+  expect(await store.read(first)).toBe('one');
+});
+
+it('keeps a valid protected key when the OS cannot unwrap it temporarily', async () => {
+  const system = {...protector, available: () => true};
+  await createSecretStore(root, system).save(first, 'one');
+  const unwrap = jest.fn(system.unwrap).mockImplementation(() => { throw new Error('Try later'); });
+  const store = createSecretStore(root, {...system, unwrap});
+  await expect(store.read(first)).rejects.toThrow();
+  expect(await store.keyStatus()).toBe('locked');
+  await expect(store.reset()).rejects.toThrow();
+  unwrap.mockImplementation(system.unwrap);
+  expect(await store.read(first)).toBe('one');
+});
+
+it('refuses a stale reset request if the original key is readable again', async () => {
+  const store = createSecretStore(root, protector);
+  await store.save(first, 'one');
+  await expect(store.reset()).rejects.toThrow();
   expect(await store.read(first)).toBe('one');
 });

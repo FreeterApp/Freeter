@@ -3,10 +3,9 @@ import { AppState } from '@/base/state/app';
 import { EntitiesState } from '@/base/state/entities';
 import { SecretOperations } from '@common/ipc/channels';
 import { DataStorageJson } from '@common/application/interfaces/dataStorage';
-import { isVersionedObject } from '@common/base/versionedObject';
 
 type Widgets = EntitiesState['widgets'];
-type CleanupApi = Pick<SecretOperations, 'remove' | 'prune'>;
+type CleanupApi = Pick<SecretOperations, 'remove'>;
 
 /** Secret widgets that can still be pasted from the copy buffer. */
 export function getCopiedSecretIds(state: AppState) {
@@ -22,16 +21,8 @@ export function getCopiedSecretIds(state: AppState) {
   return ids;
 }
 
-function getSavedWidgetIds(saved: unknown): string[] | undefined {
-  const widgets = (saved as {obj?: {entities?: {widgets?: unknown}}} | null)?.obj?.entities?.widgets;
-  return widgets && typeof widgets === 'object' ? Object.keys(widgets) : undefined;
-}
-
 export function createSecretCleanup(data: DataStorageJson, api: CleanupApi, getState: () => AppState | undefined) {
   const pending = new Set<string>();
-  // Orphans are swept only when a saved state was loaded, so a failed load can never wipe all records.
-  let loaded = false;
-  let pruned = false;
 
   function track(current: Widgets, previous: Widgets) {
     for (const id of pending) {
@@ -56,38 +47,15 @@ export function createSecretCleanup(data: DataStorageJson, api: CleanupApi, getS
     }
   }
 
-  async function pruneOrphans(saved: unknown) {
-    const savedIds = getSavedWidgetIds(saved);
-    if (!loaded || pruned || !savedIds) {return;}
-    const state = getState();
-    const keep = new Set([
-      ...savedIds,
-      ...Object.keys(state?.entities.widgets ?? {}),
-      ...(state ? getCopiedSecretIds(state) : [])
-    ]);
-    try {
-      await api.prune([...keep]);
-      pruned = true;
-    } catch {
-      console.warn('Unused secret records will be removed on a later save.');
-    }
-  }
-
   const storage: DataStorageJson = {
-    async getJson(key) {
-      const result = await data.getJson(key);
-      // Freeter starts from a fresh state when the saved one is unusable; sweeping against it would delete every record.
-      if (result && isVersionedObject(result) && getSavedWidgetIds(result)) {loaded = true;}
-      return result;
-    },
+    getJson: key => data.getJson(key),
     async setJson(key, state) {
       const removed = [...pending];
       await data.setJson(key, state);
-      if (!removed.length && (pruned || !loaded)) {return;}
+      if (!removed.length) {return;}
       // The file storage can resolve even when a write failed.
       if (JSON.stringify(await data.getJson(key)) !== JSON.stringify(state)) {return;}
       await removeDeleted(removed);
-      await pruneOrphans(state);
     }
   };
   return {storage, track};

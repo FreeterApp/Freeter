@@ -49,16 +49,20 @@ function encode(key: Buffer, protector: KeyProtector) {
   return Buffer.concat([checksum(data), data]);
 }
 
-function decode(bytes: Buffer, protector: KeyProtector) {
+function parseKey(bytes: Buffer) {
   const data = bytes.subarray(32);
-  if (!checksum(data).equals(bytes.subarray(0, 32))) {throw new Error('Invalid key file');}
+  if (!checksum(data).equals(bytes.subarray(0, 32))) {return undefined;}
   const payload = data.subarray(1);
-  if (data[0] === 1 && payload.length === 32) {return {key: payload, protected: false};}
-  if (data[0] === 2 && protector.available()) {
-    const key = Buffer.from(protector.unwrap(payload), 'base64');
-    if (key.length === 32) {return {key, protected: true};}
-  }
-  throw new Error('Profile key unavailable');
+  if (data[0] === 1 && payload.length === 32) {return {payload, protected: false};}
+  if (data[0] === 2 && payload.length > 0) {return {payload, protected: true};}
+  return undefined;
+}
+
+function unwrapKey(payload: Buffer, protector: KeyProtector) {
+  if (!protector.available()) {throw new Error('Profile key unavailable');}
+  const key = Buffer.from(protector.unwrap(payload), 'base64');
+  if (key.length !== 32) {throw new Error('Invalid unwrapped key');}
+  return key;
 }
 
 export function createProfileKey(root: string, protector: KeyProtector) {
@@ -78,8 +82,11 @@ export function createProfileKey(root: string, protector: KeyProtector) {
 
   // A key written while OS protection was unavailable is rewrapped once protection appears.
   async function load(bytes: Buffer) {
-    const {key, protected: isProtected} = decode(bytes, protector);
-    if (!isProtected && !upgradeChecked) {
+    const record = parseKey(bytes);
+    if (!record) {throw new Error('Invalid key file');}
+    if (record.protected) {return unwrapKey(record.payload, protector);}
+    const key = record.payload;
+    if (!upgradeChecked) {
       upgradeChecked = true;
       if (protector.available()) {
         try {
@@ -123,22 +130,24 @@ export function createProfileKey(root: string, protector: KeyProtector) {
     if (!bytes) {
       return await hasRecords() ? 'unreadable' : 'none';
     }
-    const data = bytes.subarray(32);
-    // A protected key cannot be read while the OS keyring is locked; that is temporary, not a lost key.
-    if (checksum(data).equals(bytes.subarray(0, 32)) && data[0] === 2 && !protector.available()) {
-      return 'locked';
-    }
+    const record = parseKey(bytes);
+    if (!record) {return 'unreadable';}
+    if (!record.protected) {return 'ok';}
     try {
-      decode(bytes, protector);
+      unwrapKey(record.payload, protector);
       return 'ok';
     } catch {
-      return 'unreadable';
+      // A valid wrapped key may be temporarily inaccessible even when the OS reports support.
+      return 'locked';
     }
   }
 
   // Moves the key and every record aside instead of deleting them, so they can be restored by hand.
   async function reset() {
     await creating?.catch(() => undefined);
+    if (await status() !== 'unreadable') {
+      throw new Error('Reset requires a missing or damaged profile key');
+    }
     const backup = join(root, 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
     await mkdir(backup, {recursive: true, mode: 0o700});
     const moved: string[] = [];

@@ -129,8 +129,6 @@ export type IpcExecCmdLinesInTerminalArgs = [cmdLines: ReadonlyArray<string>, cw
 export type IpcExecCmdLinesInTerminalRes = void;
 
 export const ipcSecretChannel = makeIpcChannelName('secret');
-/** How long a copied secret stays in the clipboard. */
-export const secretClipboardClearSeconds = 45;
 export type SecretOperations = {
   has: (id: string) => Promise<boolean>;
   read: (id: string) => Promise<string | undefined>;
@@ -138,7 +136,6 @@ export type SecretOperations = {
   copy: (id: string) => Promise<void>;
   clone: (from: string, to: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
-  prune: (keep: string[]) => Promise<void>;
   keyStatus: () => Promise<'ok' | 'none' | 'locked' | 'unreadable'>;
   reset: () => Promise<void>;
 };

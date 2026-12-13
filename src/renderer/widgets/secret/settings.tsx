@@ -16,7 +16,7 @@ const keyLostMessage = 'The local key for secrets cannot be read, so no secret c
   'You can reset secret storage: every Secret widget becomes empty, and the old files are moved to a backup folder.';
 
 const keyLockedMessage = 'Your system keyring is locked or unavailable, so secrets cannot be read or saved. ' +
-  'Unlock it, then reopen Widget Settings.';
+  'Check access and reopen Widget Settings to try again.';
 
 export function SecretSettings({id, name, onSave, onCancel}: Props) {
   const api = useSecrets();
@@ -33,12 +33,13 @@ export function SecretSettings({id, name, onSave, onCancel}: Props) {
   const checkKey = useCallback(async () => {
     try {
       const status = await api.keyStatus();
+      setKeyLost(status === 'unreadable');
+      setConfirmReset(false);
       if (status === 'locked') {
         setError(keyLockedMessage);
         return true;
       }
       if (status === 'unreadable') {
-        setKeyLost(true);
         setError(keyLostMessage);
         return true;
       }
@@ -98,7 +99,10 @@ export function SecretSettings({id, name, onSave, onCancel}: Props) {
       setOriginal('');
       setError('');
     } catch {
-      setError('Could not reset secret storage. Check your local storage and try again.');
+      setKeyLost(false);
+      if (!await checkKey()) {
+        setError('Could not reset secret storage. Reopen Widget Settings to check access.');
+      }
     }
     setConfirmReset(false);
     setSaving(false);
