@@ -26,6 +26,12 @@ export interface WidgetReactComponentProps<TSettings = WidgetSettings> {
 export type WidgetReactComponent<TSettings = WidgetSettings> = ReactComponent<WidgetReactComponentProps<TSettings>>;
 export interface SettingsEditorReactComponentProps<TSettings = WidgetSettings> {
   settings: TSettings;
+  screen?: {
+    id: string;
+    name: string;
+    onSave(name: string): void;
+    onCancel(): void;
+  };
   settingsApi: WidgetSettingsApi<TSettings>;
   sharedState: SharedState;
 }

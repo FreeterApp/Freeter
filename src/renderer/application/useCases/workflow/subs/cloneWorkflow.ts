@@ -13,23 +13,40 @@ import { Workflow } from '@/base/workflow';
 type Deps = {
   cloneWidgetLayoutItemSubCase: CloneWidgetLayoutItemSubCase;
   idGenerator: IdGenerator;
+  removeSecret?: (id: string) => Promise<void>;
 }
 export function createCloneWorkflowSubCase({
   cloneWidgetLayoutItemSubCase,
   idGenerator,
+  removeSecret,
 }: Deps) {
   async function subCase(
     workflow: Workflow,
-    deps: WorkflowEntityDeps
+    deps: WorkflowEntityDeps,
+    copiedSecrets: string[] = []
   ): Promise<[newWorkflow: Workflow, newWidgets: Widget[]]> {
     const newWidgets: Widget[] = [];
     const newWgtLayout: WidgetLayoutItem[] = [];
-    for (const wgtLayoutItem of workflow.layout) {
-      const [newLayoutItem, newWgt] = await cloneWidgetLayoutItemSubCase(wgtLayoutItem, deps);
-      if (newLayoutItem !== null && newWgt !== null) {
-        newWidgets.push(newWgt);
-        newWgtLayout.push(newLayoutItem)
+    try {
+      for (const item of workflow.layout) {
+        const [layoutItem, widget] = await cloneWidgetLayoutItemSubCase(item, deps);
+        if (!layoutItem || !widget) {
+          continue;
+        }
+        if (widget.type === 'secret') {
+          copiedSecrets.push(widget.id);
+        }
+        newWidgets.push(widget);
+        newWgtLayout.push(layoutItem);
       }
+    } catch (error) {
+      if (removeSecret) {
+        const results = await Promise.allSettled(copiedSecrets.map(id => removeSecret(id)));
+        if (results.some(result => result.status === 'rejected')) {
+          console.warn('Could not remove all incomplete secret copies.');
+        }
+      }
+      throw error;
     }
     const newWorkflow: Workflow = {
       ...workflow,

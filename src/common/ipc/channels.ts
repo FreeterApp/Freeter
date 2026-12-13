@@ -127,3 +127,18 @@ export type IpcShowBrowserWindowRes = void;
 export const ipcExecCmdLinesInTerminalChannel = makeIpcChannelName('exec-cmd-lines-in-terminal');
 export type IpcExecCmdLinesInTerminalArgs = [cmdLines: ReadonlyArray<string>, cwd?: string];
 export type IpcExecCmdLinesInTerminalRes = void;
+
+export const ipcSecretChannel = makeIpcChannelName('secret');
+export type SecretOperations = {
+  has: (id: string) => Promise<boolean>;
+  read: (id: string) => Promise<string | undefined>;
+  save: (id: string, value: string) => Promise<void>;
+  copy: (id: string) => Promise<void>;
+  clone: (from: string, to: string) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+  keyStatus: () => Promise<'ok' | 'none' | 'locked' | 'unreadable'>;
+  reset: () => Promise<void>;
+};
+export type SecretArgs = {
+  [K in keyof SecretOperations]: [K, ...Parameters<SecretOperations[K]>]
+}[keyof SecretOperations];

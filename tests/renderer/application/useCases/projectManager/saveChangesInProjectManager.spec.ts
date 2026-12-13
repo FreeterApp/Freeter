@@ -28,13 +28,17 @@ import { createDeactivateWorkflowUseCase } from '@/application/useCases/memSaver
 
 const newItemId = 'NEW-ITEM-ID';
 
-async function setup(initState: AppState) {
+async function setup(initState: AppState, secrets: {
+  cloneSecret?: (from: string, to: string) => Promise<void>;
+  removeSecret?: (id: string) => Promise<void>;
+} = {}) {
   const [appStore] = await fixtureAppStore(initState);
   let i = 1;
   const workflowIdGeneratorMock: jest.MockedFn<IdGenerator> = jest.fn().mockImplementation(() => newItemId + (i++))
   const widgetIdGeneratorMock: jest.MockedFn<IdGenerator> = jest.fn().mockImplementation(() => newItemId + (i++))
   const widgetLayoutItemIdGeneratorMock: jest.MockedFn<IdGenerator> = jest.fn().mockImplementation(() => newItemId + (i++))
   const cloneWidgetSubCase = createCloneWidgetSubCase({
+    cloneSecret: secrets.cloneSecret,
     idGenerator: widgetIdGeneratorMock,
     widgetDataStorageManager: {
       copyObjectData: jest.fn(),
@@ -46,6 +50,7 @@ async function setup(initState: AppState) {
     idGenerator: widgetLayoutItemIdGeneratorMock
   })
   const cloneWorkflowSubCase = createCloneWorkflowSubCase({
+    removeSecret: secrets.removeSecret,
     cloneWidgetLayoutItemSubCase,
     idGenerator: workflowIdGeneratorMock
   });
@@ -74,6 +79,49 @@ beforeEach(() => {
 })
 
 describe('saveChangesInProjectManagerUseCase()', () => {
+  it('should remove secrets already copied for earlier workflows, when a later secret copy fails', async () => {
+    const secretA = fixtureWidgetA({ type: 'secret' });
+    const secretB = fixtureWidgetB({ type: 'secret' });
+    const workflowA = fixtureWorkflowA({ layout: [fixtureWidgetLayoutItemA({ widgetId: secretA.id })] });
+    const workflowB = fixtureWorkflowB({ layout: [fixtureWidgetLayoutItemB({ widgetId: secretB.id })] });
+    const projectA = fixtureProjectA({ currentWorkflowId: workflowA.id, workflowIds: [workflowA.id, workflowB.id] });
+    const projectAClone: Project = { ...projectA, id: projectA.id + 'CLONE', currentWorkflowId: '', workflowIds: [] };
+    const initState = fixtureAppState({
+      entities: {
+        workflows: { [workflowA.id]: workflowA, [workflowB.id]: workflowB },
+        projects: { [projectA.id]: projectA },
+        widgets: { [secretA.id]: secretA, [secretB.id]: secretB },
+      },
+      ui: {
+        projectSwitcher: fixtureProjectSwitcher({ projectIds: [projectA.id], currentProjectId: projectA.id }),
+        modalScreens: fixtureModalScreens({
+          data: fixtureModalScreensData({
+            projectManager: fixtureProjectManager({
+              projects: { [projectA.id]: projectA, [projectAClone.id]: projectAClone },
+              currentProjectId: projectA.id,
+              projectIds: [projectA.id, projectAClone.id],
+              deleteProjectIds: {},
+              duplicateProjectIds: { [projectAClone.id]: projectA.id }
+            })
+          }),
+          order: ['projectManager']
+        })
+      }
+    });
+    const cloneSecret = jest.fn(async (from: string, _to: string) => {
+      if (from === secretB.id) { throw new Error('locked'); }
+    });
+    const removeSecret = jest.fn(async () => undefined);
+    const { appStore, saveChangesInProjectManagerUseCase } = await setup(initState, { cloneSecret, removeSecret });
+
+    await expect(saveChangesInProjectManagerUseCase()).rejects.toThrow('Could not duplicate a secret');
+
+    expect(cloneSecret).toHaveBeenCalledTimes(2);
+    const firstCopyId = cloneSecret.mock.calls[0][1];
+    expect(removeSecret.mock.calls).toEqual([[firstCopyId]]);
+    expect(appStore.get()).toBe(initState);
+  });
+
   it('should do nothing, if projects is null', async () => {
     const initState = fixtureAppState({
       ui: {

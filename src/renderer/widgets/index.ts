@@ -8,6 +8,7 @@ import commander from './commander';
 import fileOpener from './file-opener';
 import linkOpener from './link-opener';
 import note from './note';
+import secret from './secret';
 import timer from './timer';
 import toDoList from './to-do-list';
 import webpage from './webpage';
@@ -18,6 +19,7 @@ const widgetTypes = [
   fileOpener,
   linkOpener,
   note,
+  secret,
   timer,
   toDoList,
   webpage,

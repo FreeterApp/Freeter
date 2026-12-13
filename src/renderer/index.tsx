@@ -4,6 +4,8 @@
  */
 
 import {createRoot} from 'react-dom/client';
+import { secrets } from './infra/dataStorage/secrets';
+import { SecretContext } from './widgets/secret/context';
 import { init } from './init';
 
 async function main() {
@@ -11,7 +13,7 @@ async function main() {
 
   const root = createRoot(document.getElementById('app') as HTMLElement);
 
-  root.render(<App />);
+  root.render(<SecretContext.Provider value={secrets}><App /></SecretContext.Provider>);
 }
 
 main();

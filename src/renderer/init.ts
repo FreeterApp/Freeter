@@ -42,10 +42,12 @@ import { createEditModeToggleComponent, createEditModeToggleViewModelHook } from
 import { createToggleEditModeUseCase } from '@/application/useCases/toggleEditMode';
 import { createToggleMenuBarUseCase } from '@/application/useCases/toggleMenuBar';
 import { createAppStore } from '@/data/appStore';
-import { createAppState } from '@/base/state/app';
+import { AppState, createAppState } from '@/base/state/app';
 import { entityStateActions } from '@/base/state/actions';
 import { createAppStateHook } from '@/ui/hooks/appState';
 import { createAppStateStorage } from '@/data/appStateStorage';
+import { secrets } from '@/infra/dataStorage/secrets';
+import { attachSecretCleanup, createSecretCleanup } from '@/data/secretCleanup';
 import { createAppDataStorage } from '@/infra/dataStorage/appDataStorage';
 import { createOsContextMenuProvider } from '@/infra/contextMenuProvider/osContextMenuProvider';
 import { createClickContextMenuItemUseCase } from '@/application/useCases/contextMenu/clickContextMenuItem';
@@ -111,7 +113,7 @@ import { createOpenSponsorshipUrlUseCase } from '@/application/useCases/about/op
 import { createTerminalProvider } from '@/infra/terminalProvider/terminalProvider';
 import { createShowContextMenuUseCase } from '@/application/useCases/contextMenu/showContextMenu';
 import { createDuplicateProjectInProjectManagerUseCase } from '@/application/useCases/projectManager/duplicateProjectInProjectManager';
-import { createCloneWidgetSubCase } from '@/application/useCases/widget/subs/cloneWidget';
+import { createCloneWidgetSubCase, withSecretCloneWarning } from '@/application/useCases/widget/subs/cloneWidget';
 import { createCloneWorkflowSubCase } from '@/application/useCases/workflow/subs/cloneWorkflow';
 import { createCloneWidgetLayoutItemSubCase } from '@/application/useCases/workflow/subs/cloneWidgetLayoutItem';
 import { createCopyWidgetUseCase } from '@/application/useCases/widget/copyWidget';
@@ -157,14 +159,18 @@ function createStore() {
 
   const appState = entityStateActions.widgetTypes.setAll(firstRunState, registry.getWidgetTypes());
   const dataStorage = prepareDataStorageForRenderer(createAppDataStorage());
+  let getState: () => AppState | undefined = () => undefined;
+  const cleanup = createSecretCleanup(dataStorage, secrets, () => getState());
   const [appStore, appStoreForUi] = createAppStore({
     stateStorage: createAppStateStorage(
-      dataStorage,
+      cleanup.storage,
     )
   }, appState, () => {
     resolve(true);
   });
 
+  getState = () => appStore.get();
+  attachSecretCleanup(appStore, cleanup);
   return {
     appStore,
     appStoreForUi,
@@ -272,6 +278,7 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
   })
 
   const cloneWidgetSubCase = createCloneWidgetSubCase({
+    cloneSecret: secrets.clone,
     ...deps,
     widgetDataStorageManager
   })
@@ -280,6 +287,7 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
     cloneWidgetSubCase
   });
   const cloneWorkflowSubCase = createCloneWorkflowSubCase({
+    removeSecret: secrets.remove,
     ...deps,
     cloneWidgetLayoutItemSubCase,
   })
@@ -432,16 +440,20 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
   const dragWorkflowFromWorkflowSwitcherUseCase = createDragWorkflowFromWorkflowSwitcherUseCase(deps);
   const dropOnWorkflowSwitcherUseCase = createDropOnWorkflowSwitcherUseCase(deps);
 
+  function reportCloneError<Args extends unknown[]>(operation: (...args: Args) => Promise<void>) {
+    return withSecretCloneWarning(operation, message => osDialogProvider.showMessageBox({type: 'warning', message}));
+  }
+
   const setExposedApiUseCase = createSetExposedApiUseCase(deps);
 
   return {
     dragWidgetFromWorktableLayoutUseCase,
     dragOverWorktableLayoutUseCase,
-    dropOnWorktableLayoutUseCase,
+    dropOnWorktableLayoutUseCase: reportCloneError(dropOnWorktableLayoutUseCase),
     dragWidgetFromTopBarListUseCase,
     dragOverTopBarListUseCase,
     dragLeaveTargetUseCase,
-    dropOnTopBarListUseCase,
+    dropOnTopBarListUseCase: reportCloneError(dropOnTopBarListUseCase),
     dragWidgetFromPaletteUseCase,
     addWidgetToWorkflowUseCase,
     dragEndUseCase,
@@ -479,7 +491,7 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
     deleteWidgetUseCase,
 
     addProjectInProjectManagerUseCase,
-    saveChangesInProjectManagerUseCase,
+    saveChangesInProjectManagerUseCase: reportCloneError(saveChangesInProjectManagerUseCase),
     switchProjectInProjectManagerUseCase,
     toggleDeletionInProjectManagerUseCase,
     duplicateProjectInProjectManagerUseCase,
@@ -519,10 +531,10 @@ async function createUseCases(store: ReturnType<typeof createStore>) {
 
     copyWidgetUseCase,
     addWidgetToShelfUseCase,
-    pasteWidgetToShelfUseCase,
-    pasteWidgetToWorkflowUseCase,
+    pasteWidgetToShelfUseCase: reportCloneError(pasteWidgetToShelfUseCase),
+    pasteWidgetToWorkflowUseCase: reportCloneError(pasteWidgetToWorkflowUseCase),
     copyWorkflowUseCase,
-    pasteWorkflowUseCase,
+    pasteWorkflowUseCase: reportCloneError(pasteWorkflowUseCase),
 
     deactivateWorkflowUseCase,
     initMemSaverUseCase,

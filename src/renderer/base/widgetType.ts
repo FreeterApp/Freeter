@@ -24,6 +24,7 @@ export interface WidgetType<TSettings = WidgetSettings> extends Entity {
     readonly h: number;
   }
   readonly description: string;
+  readonly standaloneSettings?: boolean;
   readonly maximizable?: boolean;
   readonly widgetComp: WidgetTypeComponent;
   readonly settingsEditorComp: WidgetTypeComponent;
