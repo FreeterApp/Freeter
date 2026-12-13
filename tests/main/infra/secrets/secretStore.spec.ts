@@ -72,11 +72,9 @@ it('does not replace another record during clone and rejects invalid IDs', async
   await expect(store.save('invalid', 'demo')).rejects.toThrow();
 });
 
-it('fails a clone when the source record is gone instead of creating an empty copy', async () => {
+it('copies nothing for a widget that never had a value', async () => {
   const store = createSecretStore(root, protector);
-  await store.save(first, 'first');
-  await store.remove(first);
-  await expect(store.clone(first, second)).rejects.toThrow('Missing source secret');
+  await store.clone(first, second);
   expect(await store.has(second)).toBe(false);
 });
 
@@ -124,4 +122,28 @@ it('moves an unprotected key under OS protection once it becomes available', asy
   expect(upgraded).not.toEqual(plain);
   expect(upgraded[32]).toBe(2);
   expect(await createSecretStore(root, {...protector, available: () => true}).read(first)).toBe('one');
+});
+
+it('reports a locked keyring instead of a lost key', async () => {
+  await createSecretStore(root, {...protector, available: () => true}).save(first, 'one');
+  const locked = createSecretStore(root, protector);
+  expect(await locked.keyStatus()).toBe('locked');
+  await expect(locked.read(first)).rejects.toThrow();
+  expect(await createSecretStore(root, {...protector, available: () => true}).read(first)).toBe('one');
+});
+
+it('puts the key back when the records cannot be moved during a reset', async () => {
+  const store = createSecretStore(root, protector);
+  await store.save(first, 'one');
+  const fs = jest.requireActual<typeof import('node:fs/promises')>('node:fs/promises');
+  const realRename = fs.rename;
+  const rename = jest.spyOn(fs, 'rename');
+  rename.mockImplementation(async (from, to) => {
+    if (String(from).endsWith('records')) {throw Object.assign(new Error('busy'), {code: 'EBUSY'});}
+    return realRename(from, to);
+  });
+  await expect(store.reset()).rejects.toThrow('busy');
+  rename.mockRestore();
+  expect(await store.keyStatus()).toBe('ok');
+  expect(await store.read(first)).toBe('one');
 });

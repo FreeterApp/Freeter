@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createProfileKey, KeyProtector, readOptional, writePrivate } from './profileKey';
+import { createProfileKey, isMissing, KeyProtector, readOptional, writePrivate } from './profileKey';
 
 const version = 1;
 const ivLength = 12;
@@ -50,14 +50,23 @@ export function createSecretStore(root: string, protector: KeyProtector, started
     let names: string[];
     try {
       names = await readdir(recordsDir);
-    } catch {
-      return;
+    } catch (error) {
+      if (isMissing(error)) {return;}
+      throw error;
     }
     for (const name of names) {
       const id = name.slice(0, -'.enc'.length);
       if (!name.endsWith('.enc') || !idPattern.test(id) || kept.has(id)) {continue;}
       const file = join(recordsDir, name);
-      if ((await stat(file)).mtimeMs < startedAt) {
+      let modified: number;
+      try {
+        modified = (await stat(file)).mtimeMs;
+      } catch (error) {
+        // The record was removed while the sweep was running.
+        if (isMissing(error)) {continue;}
+        throw error;
+      }
+      if (modified < startedAt) {
         await rm(file, {force: true});
       }
     }
@@ -68,9 +77,9 @@ export function createSecretStore(root: string, protector: KeyProtector, started
     has: async (id: string) => !!await readOptional(path(id)),
     remove: async (id: string) => rm(path(id), {force:true}),
     async clone(from: string, to: string) {
+      // A widget without a value has no record, so its copy has none either.
       const value = await read(from);
-      if (value === undefined) {throw new Error('Missing source secret');}
-      await save(to, value, true);
+      if (value !== undefined) {await save(to, value, true);}
     },
     keyStatus: () => profileKey.status(),
     reset: () => profileKey.reset()

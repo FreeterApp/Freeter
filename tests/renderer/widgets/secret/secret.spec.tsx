@@ -6,7 +6,7 @@ import { SecretContext } from '@/widgets/secret/context';
 const api = {
   read: jest.fn(async () => 'original'), save: jest.fn(async () => undefined),
   has: jest.fn(async () => true), copy: jest.fn(async () => undefined),
-  remove: jest.fn(async () => undefined), keyStatus: jest.fn(async (): Promise<'ok' | 'none' | 'unreadable'> => 'ok'),
+  remove: jest.fn(async () => undefined), keyStatus: jest.fn(async (): Promise<'ok' | 'none' | 'locked' | 'unreadable'> => 'ok'),
   reset: jest.fn(async () => undefined)
 };
 beforeEach(() => { jest.clearAllMocks(); });
@@ -108,4 +108,34 @@ it('shows an error instead of the mask when the record disappeared before reveal
   api.read.mockResolvedValueOnce(undefined as unknown as string);
   await act(async () => {await update.mock.calls.at(-1)?.[0][1].doAction();});
   expect(await screen.findByText('Cannot unlock secret')).toBeInTheDocument();
+});
+
+it('copies with the first action and reports success or failure', async () => {
+  const update = jest.fn();
+  render(<SecretContext.Provider value={api}><SecretWidget id="demo" activeView="v" update={update} /></SecretContext.Provider>);
+  await screen.findByText('••••••••');
+  const copy = () => update.mock.calls.at(-1)?.[0][0];
+  expect(copy().id).toBe('COPY-SECRET');
+  await act(async () => {await copy().doAction();});
+  expect(api.copy).toHaveBeenCalledWith('demo');
+  expect(screen.getByText('Copied. Clears in 45 s')).toBeInTheDocument();
+  api.copy.mockRejectedValueOnce(new Error('locked'));
+  await act(async () => {await copy().doAction();});
+  expect(screen.getByText('Cannot copy secret')).toBeInTheDocument();
+});
+
+it('offers no actions and a hint when no secret is set', async () => {
+  api.has.mockResolvedValueOnce(false);
+  const update = jest.fn();
+  render(<SecretContext.Provider value={api}><SecretWidget id="demo" activeView="v" update={update} /></SecretContext.Provider>);
+  expect(await screen.findByText('Set a secret in Widget Settings.')).toBeInTheDocument();
+  expect(update).toHaveBeenLastCalledWith([]);
+});
+
+it('asks to unlock the keyring instead of offering a reset when it is locked', async () => {
+  api.read.mockRejectedValueOnce(new Error('locked'));
+  api.keyStatus.mockResolvedValueOnce('locked');
+  renderEditor();
+  expect(await screen.findByText(/keyring is locked/)).toBeInTheDocument();
+  expect(screen.queryByText('Reset Storage')).not.toBeInTheDocument();
 });

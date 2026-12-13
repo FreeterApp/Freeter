@@ -9,7 +9,7 @@ const event: IpcMainEvent = {
   isSenderFrameMain: true, getSenderBrowserWindow: () => current
 };
 
-function setup(clipboard = '') {
+function setup(clipboard = '', getWindow: () => typeof current | null = () => current) {
   let text = clipboard;
   const writeText = jest.fn((value: string) => { text = value; });
   const store = {
@@ -17,8 +17,10 @@ function setup(clipboard = '') {
     save: jest.fn(), has: jest.fn(), remove: jest.fn(), clone: jest.fn(),
     prune: jest.fn(), keyStatus: jest.fn(async () => 'ok' as const), reset: jest.fn()
   };
-  const controller = createSecretController({getWindow: () => current, writeText, readText: () => text, store});
-  return {controller, store, writeText, setText: (value: string) => { text = value; }};
+  let quit: (() => void) | undefined;
+  const controller = createSecretController({getWindow, writeText, readText: () => text, store,
+    onQuit: listener => { quit = listener; }});
+  return {controller, store, writeText, setText: (value: string) => { text = value; }, quit: () => quit?.()};
 }
 
 beforeEach(() => { jest.spyOn(console, 'error').mockImplementation(() => undefined); });
@@ -66,4 +68,22 @@ it('dispatches every operation and hides store errors behind a generic, logged o
   // @ts-expect-error an unknown operation from a compromised renderer
   await expect(controller.handle(event, 'unknown', 'id')).rejects.toThrow('Secret operation failed');
   expect(console.error).toHaveBeenCalledWith('Secret operation "copy" failed:', 'No secret');
+});
+
+it('rejects requests from another window or when the app window is gone', async () => {
+  const other = {...current};
+  await expect(setup().controller.handle({...event, getSenderBrowserWindow: () => other}, 'read', 'id')).rejects.toThrow();
+  const {controller, store} = setup('', () => null);
+  await expect(controller.handle(event, 'read', 'id')).rejects.toThrow();
+  expect(store.read).not.toHaveBeenCalled();
+});
+
+it('clears the copied secret when the app quits before the delay ends', async () => {
+  const {controller, writeText, quit} = setup();
+  await controller.handle(event, 'copy', 'id');
+  quit();
+  expect(writeText).toHaveBeenLastCalledWith('');
+  writeText.mockClear();
+  quit();
+  expect(writeText).not.toHaveBeenCalled();
 });

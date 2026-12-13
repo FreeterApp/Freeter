@@ -3,6 +3,7 @@ import { AppState } from '@/base/state/app';
 import { EntitiesState } from '@/base/state/entities';
 import { SecretOperations } from '@common/ipc/channels';
 import { DataStorageJson } from '@common/application/interfaces/dataStorage';
+import { isVersionedObject } from '@common/base/versionedObject';
 
 type Widgets = EntitiesState['widgets'];
 type CleanupApi = Pick<SecretOperations, 'remove' | 'prune'>;
@@ -75,7 +76,8 @@ export function createSecretCleanup(data: DataStorageJson, api: CleanupApi, getS
   const storage: DataStorageJson = {
     async getJson(key) {
       const result = await data.getJson(key);
-      if (result) {loaded = true;}
+      // Freeter starts from a fresh state when the saved one is unusable; sweeping against it would delete every record.
+      if (result && isVersionedObject(result) && getSavedWidgetIds(result)) {loaded = true;}
       return result;
     },
     async setJson(key, state) {

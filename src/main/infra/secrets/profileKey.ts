@@ -8,9 +8,9 @@ export interface KeyProtector {
   unwrap(value: Buffer): string;
 }
 
-export type KeyStatus = 'ok' | 'none' | 'unreadable';
+export type KeyStatus = 'ok' | 'none' | 'locked' | 'unreadable';
 
-function isMissing(error: unknown) {
+export function isMissing(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
 }
 
@@ -123,6 +123,11 @@ export function createProfileKey(root: string, protector: KeyProtector) {
     if (!bytes) {
       return await hasRecords() ? 'unreadable' : 'none';
     }
+    const data = bytes.subarray(32);
+    // A protected key cannot be read while the OS keyring is locked; that is temporary, not a lost key.
+    if (checksum(data).equals(bytes.subarray(0, 32)) && data[0] === 2 && !protector.available()) {
+      return 'locked';
+    }
     try {
       decode(bytes, protector);
       return 'ok';
@@ -136,12 +141,22 @@ export function createProfileKey(root: string, protector: KeyProtector) {
     await creating?.catch(() => undefined);
     const backup = join(root, 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
     await mkdir(backup, {recursive: true, mode: 0o700});
-    for (const name of ['keys', 'records']) {
-      try {
-        await rename(join(root, name), join(backup, name));
-      } catch (error) {
-        if (!isMissing(error)) {throw error;}
+    const moved: string[] = [];
+    try {
+      for (const name of ['keys', 'records']) {
+        try {
+          await rename(join(root, name), join(backup, name));
+          moved.push(name);
+        } catch (error) {
+          if (!isMissing(error)) {throw error;}
+        }
       }
+    } catch (error) {
+      // Put back what was already moved, so the key never ends up apart from its records.
+      for (const name of moved) {
+        await rename(join(backup, name), join(root, name)).catch(() => undefined);
+      }
+      throw error;
     }
     upgradeChecked = false;
   }

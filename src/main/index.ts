@@ -10,6 +10,7 @@ import { createIpcMain } from '@/infra/ipcMain/ipcMain';
 import { app, clipboard, safeStorage } from 'electron';
 import { createSecretController } from '@/controllers/secret';
 import { createSecretStore } from '@/infra/secrets/secretStore';
+import { isOsProtectionAvailable } from '@/infra/secrets/osProtection';
 import { createRendererWindow } from '@/infra/browserWindow/browserWindow';
 import { createIpcMainEventValidator } from '@/infra/ipcMain/ipcMainEventValidator';
 import { registerAppFileProtocol } from '@/infra/protocolHandler/registerAppFileProtocol';
@@ -126,8 +127,11 @@ if (!app.requestSingleInstanceLock()) {
     const ipcMain = createIpcMain(ipcMainEventValidator);
 
     const secretStore = createSecretStore(join(app.getPath('appData'), 'freeter2', 'secrets'), {
-      available: () => safeStorage.isEncryptionAvailable() &&
-        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+      available: () => isOsProtectionAvailable(
+        process.platform,
+        safeStorage.isEncryptionAvailable(),
+        () => safeStorage.getSelectedStorageBackend()
+      ),
       wrap: value => safeStorage.encryptString(value),
       unwrap: value => safeStorage.decryptString(value)
     });
@@ -190,6 +194,7 @@ if (!app.requestSingleInstanceLock()) {
         getWindow: () => appWindow,
         writeText: value => clipboardProvider.writeText(value),
         readText: () => clipboard.readText(),
+        onQuit: listener => app.on('will-quit', listener),
         store: secretStore
       }),
       ...createAppDataStorageControllers({ getTextFromAppDataStorageUseCase, setTextInAppDataStorageUseCase }),

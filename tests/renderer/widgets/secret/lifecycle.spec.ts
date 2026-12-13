@@ -3,7 +3,8 @@ import { fixtureWorkflowA } from '@tests/base/fixtures/workflow';
 import { fixtureWidgetLayoutItemA } from '@tests/base/fixtures/widgetLayout';
 import { attachSecretCleanup, createSecretCleanup } from '@/data/secretCleanup';
 import { createCloneWidgetSubCase, SecretCloneError, withSecretCloneWarning } from '@/application/useCases/widget/subs/cloneWidget';
-import { createAppState } from '@/base/state/app';
+import { createAppState, createPersistentAppState, currentAppStateVersion } from '@/base/state/app';
+import { createVersionedObject } from '@common/base/versionedObject';
 import { fixtureAppStore } from '@tests/data/fixtures/appStore';
 import { fixtureWidgetA } from '@tests/base/fixtures/widget';
 
@@ -117,4 +118,28 @@ it('removes the record after a secret widget is deleted from the app store and t
   appStore.set({...appStore.get(), entities: {...appStore.get().entities, widgets: {}}});
   await cleanup.storage.setJson('app', {current: true});
   expect(remove).toHaveBeenCalledWith(source.id);
+});
+
+it('never sweeps records when the saved state could not be used', async () => {
+  const prune = jest.fn();
+  const state = createAppState();
+  const data = {getJson: jest.fn(async (): Promise<object> => ({broken: true})), setJson: jest.fn()};
+  const cleanup = createSecretCleanup(data, {remove: jest.fn(), prune}, () => state);
+  await cleanup.storage.getJson('app');
+  const fresh = createVersionedObject(createPersistentAppState(state), currentAppStateVersion);
+  data.getJson.mockResolvedValue(fresh);
+  await cleanup.storage.setJson('app', fresh);
+  expect(prune).not.toHaveBeenCalled();
+});
+
+it('reads widget ids from the real saved state format', async () => {
+  const prune = jest.fn();
+  const state = createAppState();
+  state.entities.widgets[source.id] = source;
+  const saved = createVersionedObject(createPersistentAppState(state), currentAppStateVersion);
+  const data = {getJson: jest.fn(async () => saved), setJson: jest.fn()};
+  const cleanup = createSecretCleanup(data, {remove: jest.fn(), prune}, () => undefined);
+  await cleanup.storage.getJson('app');
+  await cleanup.storage.setJson('app', saved);
+  expect(prune).toHaveBeenCalledWith([source.id]);
 });

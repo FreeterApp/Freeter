@@ -1,33 +1,44 @@
-import { ipcSecretChannel, SecretArgs, SecretOperations } from '@common/ipc/channels';
+import { ipcSecretChannel, SecretArgs, secretClipboardClearSeconds, SecretOperations } from '@common/ipc/channels';
 import { hostFreeterApp, schemeFreeterFile } from '@common/infra/network';
 import { BrowserWindow } from '@/application/interfaces/browserWindow';
 import { Controller } from './controller';
 
-export const clipboardClearDelayMs = 45000;
+export const clipboardClearDelayMs = secretClipboardClearSeconds * 1000;
 
 interface Deps {
   getWindow(): BrowserWindow | null;
   writeText(text: string): void;
   readText(): string;
+  onQuit?(listener: () => void): void;
   store: Omit<SecretOperations, 'copy'>;
 }
 
-export function createSecretController({getWindow, writeText, readText, store}: Deps): Controller<SecretArgs, string | boolean | void> {
+export function createSecretController({getWindow, writeText, readText, onQuit, store}: Deps): Controller<SecretArgs, string | boolean | void> {
   let clearTimer: ReturnType<typeof setTimeout> | undefined;
+  let copied: string | undefined;
 
-  // Clears the clipboard later, unless the user has copied something else since.
+  // Clears the clipboard, unless the user has copied something else since.
+  function clearCopied() {
+    clearTimeout(clearTimer);
+    clearTimer = undefined;
+    const secret = copied;
+    copied = undefined;
+    if (secret === undefined) {return;}
+    try {
+      if (readText() === secret) {writeText('');}
+    } catch {
+      console.warn('Could not clear the copied secret from the clipboard.');
+    }
+  }
+
   function scheduleClear(secret: string) {
     clearTimeout(clearTimer);
-    clearTimer = setTimeout(() => {
-      clearTimer = undefined;
-      try {
-        if (readText() === secret) {writeText('');}
-      } catch {
-        console.warn('Could not clear the copied secret from the clipboard.');
-      }
-    }, clipboardClearDelayMs);
+    copied = secret;
+    clearTimer = setTimeout(clearCopied, clipboardClearDelayMs);
     clearTimer.unref?.();
   }
+
+  onQuit?.(clearCopied);
 
   return {
     channel: ipcSecretChannel,

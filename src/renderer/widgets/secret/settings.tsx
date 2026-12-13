@@ -15,6 +15,9 @@ interface Props {
 const keyLostMessage = 'The local key for secrets cannot be read, so no secret can be read or saved. ' +
   'You can reset secret storage: every Secret widget becomes empty, and the old files are moved to a backup folder.';
 
+const keyLockedMessage = 'Your system keyring is locked or unavailable, so secrets cannot be read or saved. ' +
+  'Unlock it, then reopen Widget Settings.';
+
 export function SecretSettings({id, name, onSave, onCancel}: Props) {
   const api = useSecrets();
   const [title, setTitle] = useState(name);
@@ -29,7 +32,12 @@ export function SecretSettings({id, name, onSave, onCancel}: Props) {
 
   const checkKey = useCallback(async () => {
     try {
-      if (await api.keyStatus() === 'unreadable') {
+      const status = await api.keyStatus();
+      if (status === 'locked') {
+        setError(keyLockedMessage);
+        return true;
+      }
+      if (status === 'unreadable') {
         setKeyLost(true);
         setError(keyLostMessage);
         return true;

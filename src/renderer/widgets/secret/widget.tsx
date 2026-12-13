@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { WidgetApi } from '@/widgets/appModules';
+import { secretClipboardClearSeconds } from '@common/ipc/channels';
 import { copyFullTextSvg } from '../note/icons';
 import { useSecrets } from './context';
 import { useReveal } from './useReveal';
@@ -68,7 +69,7 @@ function SecretValue({id, update}: Props) {
         hide();
         try {
           await api.copy(id);
-          setMessage('Copied');
+          setMessage(`Copied. Clears in ${secretClipboardClearSeconds} s`);
         } catch {
           setMessage('Cannot copy secret');
         }
