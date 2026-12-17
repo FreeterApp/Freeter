@@ -4,7 +4,7 @@
 		"node_modules/**": true,
 		"build/**": true
 	},
-	"npm.packageManager": "yarn",
+	"npm.packageManager": "npm",
 	"emmet.excludeLanguages": [],
 	"typescript.preferences.importModuleSpecifier": "non-relative",
 	"typescript.preferences.quoteStyle": "single",

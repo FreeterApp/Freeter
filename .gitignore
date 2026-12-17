@@ -1,7 +1,7 @@
 .DS_Store
 npm-debug.log
 Thumbs.db
-yarn-error.log
+npm-debug.log*
 build/
 coverage/
 dist/
