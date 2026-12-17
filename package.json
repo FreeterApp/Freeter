@@ -7,6 +7,9 @@
   "author": "Alex Kaul",
   "license": "GPL-3.0-or-later",
   "description": "Organizer For Those Who Do",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "dev": "cross-env REACT_DEVTOOLS=enabled npm run dev:react-devtools",
     "dev:react-devtools": "concurrently \"react-devtools\" \"npm run dev:no-react-devtools\"",
@@ -64,7 +67,7 @@
     "copyfiles": "^2.4.1",
     "cross-env": "^10.1.0",
     "css-loader": "^7.1.4",
-    "electron": "^42.1.0",
+    "electron": "^45.8.1",
     "electron-builder": "^26.8.1",
     "eslint": "^9.39.1",
     "eslint-plugin-jest-dom": "^5.5.0",
