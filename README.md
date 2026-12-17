@@ -24,7 +24,7 @@ Check out the [download page][download] for the latest ready-to-use installers f
 ## Run From Source Code
 
 Prerequisites (for building the app, not needed for running):
-- [NodeJS](https://nodejs.org/en) 22.12 or later
+- [NodeJS](https://nodejs.org/en) 22.13 or later
 
 Steps:
 1. Download the source code from the [download page][download] or [GitHub releases page](https://github.com/FreeterApp/Freeter/releases).

@@ -1,5 +1,4 @@
 .DS_Store
-npm-debug.log
 Thumbs.db
 npm-debug.log*
 build/

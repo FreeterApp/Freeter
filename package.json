@@ -8,7 +8,7 @@
   "license": "GPL-3.0-or-later",
   "description": "Organizer For Those Who Do",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "cross-env REACT_DEVTOOLS=enabled npm run dev:react-devtools",
