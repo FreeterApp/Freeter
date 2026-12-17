@@ -4,6 +4,6 @@
  */
 
 export interface ClipboardProvider {
-  writeBookmark: (title: string, url: string) => void;
-  writeText: (text: string) => void;
+  writeBookmark: (title: string, url: string) => Promise<void>;
+  writeText: (text: string) => Promise<void>;
 }
