@@ -30,4 +30,12 @@ describe('writeTextIntoClipboardUseCase()', () => {
     expect(clipboardProviderMock.writeText).toHaveBeenCalledTimes(1);
     expect(clipboardProviderMock.writeText).toHaveBeenCalledWith(testText);
   });
+
+  it('should reject when writeText() of clipboardProvider rejects', async () => {
+    const err = new Error('clipboard error');
+    const { useCase, clipboardProviderMock } = setup();
+    jest.mocked(clipboardProviderMock.writeText).mockRejectedValue(err);
+
+    await expect(useCase('test text')).rejects.toBe(err);
+  });
 })

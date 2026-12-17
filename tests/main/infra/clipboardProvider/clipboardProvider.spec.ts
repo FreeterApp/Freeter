@@ -37,6 +37,7 @@ describe('ClipboardProvider', () => {
 
       expect(ClipboardItem).toHaveBeenCalledWith({ 'electron application/bookmark': { title: 'Title', url: 'https://example.com/' } });
       expect(clipboard.write).toHaveBeenCalledTimes(1);
+      expect(clipboard.write).toHaveBeenCalledWith([jest.mocked(ClipboardItem).mock.instances[0]]);
       expect(clipboard.writeText).not.toHaveBeenCalled();
     })
 
